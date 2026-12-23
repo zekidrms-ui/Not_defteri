@@ -68,12 +68,28 @@ form input,form button,.tools button{padding:7px 8px;font-size:14px}
 #name{min-width:0;width:0}#hours{width:80px}
 form button{white-space:nowrap}
 .tools button{flex:1}
+#todo{position:fixed;inset:0;overflow-y:auto;background:var(--bg);padding:calc(8px + env(safe-area-inset-top)) 8px calc(40px + env(safe-area-inset-bottom));z-index:5}
+#todo[hidden]{display:none}
+.todohead{display:flex;align-items:center;gap:10px}
+.todohead h2{font:700 22px Georgia,serif;flex:1}
+.cat{background:var(--paper);border:2px solid var(--ink);border-radius:10px;padding:8px;margin-bottom:10px}
+.cathead{display:flex;justify-content:space-between;align-items:center}
+.cat h3{flex:1;padding:6px 0}
+.cat ul{list-style:none;padding:0;min-height:6px}
+.item{display:flex;align-items:center;gap:10px;border-top:1px solid var(--line)}
+.item input{width:22px;height:22px;flex:none}
+.item span{flex:1;padding:10px 0;overflow-wrap:anywhere}
+.done span{text-decoration:line-through;color:var(--mute)}
+.hold{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.dragging{background:var(--mark)}
+#todo form{margin:6px 0 0}
+#todo form input{flex:1;min-width:0;width:0}
 </style>
 </head>
 <body>
 <main>
 <header>
-  <div><h1>ZND Not Defterim</h1><button type="button" id="aboutBtn" style="margin:6px 0;padding:6px 14px">Hakkında</button></div>
+  <div><h1>ZND Not Defterim</h1><div style="display:flex;gap:8px"><button type="button" id="aboutBtn" style="margin:6px 0;padding:6px 14px">Hakkında</button><button type="button" id="todoBtn" style="margin:2px 0 0;padding:2px 10px;font-size:13px">Yapılacaklar</button></div></div>
   <div class="avg">Ağırlıklı ort. <b id="gpa">–</b></div>
 </header>
 <section class="belge">
@@ -98,9 +114,18 @@ form button{white-space:nowrap}
 <div class="wrap"><table id="table"></table></div>
 <p class="note">Sütun adını değiştirmek veya silmek için başlığa dokun. Boş kutular ortalamaya katılmaz. Belge hesabı haftalık ders saatine göre ağırlıklı ortalamayla yapılır. Davranış puanı, disiplin ve devamsızlık şartları ayrıca aranır; kesin sonucu okulun belirler.</p>
 </main>
+<div id="todo" hidden>
+  <main>
+    <div class="todohead"><button type="button" id="back">← Geri</button><h2>Yapılacaklar</h2></div>
+    <form id="addcat"><input id="catname" placeholder="Yeni başlık (örn. Okul)" maxlength="30"><button class="main">Ekle</button></form>
+    <div class="tools"><button type="button" id="clear">Çizilileri sil</button></div>
+    <p class="note" style="margin:0 0 8px">Basılı tut: sürükleyip yerini değiştir, bırakırsan düzenle.</p>
+    <div id="cats"></div>
+  </main>
+</div>
 <dialog id="dlg">
-  <p id="msg"></p><input id="val" maxlength="24">
-  <div><button id="del" class="x">Sütunu sil</button><button id="no">Vazgeç</button><button id="ok" class="main">Tamam</button></div>
+  <p id="msg"></p><input id="val" maxlength="80">
+  <div><button id="del" class="x">Sil</button><button id="no">Vazgeç</button><button id="ok" class="main">Tamam</button></div>
 </dialog>
 <dialog id="about" aria-labelledby="aboutTitle">
   <h2 id="aboutTitle">Hakkında</h2>
@@ -217,6 +242,99 @@ $('level').onchange=e=>{data.level=e.target.value;save();totals()};
 document.getElementById('aboutBtn').onclick=()=>$('about').showModal();
 $('aboutClose').onclick=()=>$('about').close();
 render();
+
+// ---- Yapılacaklar ----
+if(!data.todo)data.todo=['Okul','Ev','Market'].map(n=>({id:uid(),n,items:[]}));
+const catOf=id=>data.todo.find(c=>c.id===id);
+function renderTodo(){
+  $('cats').innerHTML=data.todo.map(c=>`<section class="cat" data-id="${c.id}">
+    <div class="cathead"><h3 class="hold">${esc(c.n)}</h3><button type="button" class="x" data-act="delcat" aria-label="Başlığı sil">✕</button></div>
+    <ul>${c.items.map(i=>`<li class="item${i.d?' done':''}" data-id="${i.id}"><input type="checkbox" ${i.d?'checked':''} aria-label="${esc(i.t)}"><span class="hold">${esc(i.t)}</span></li>`).join('')}</ul>
+    <form class="additem"><input placeholder="Yapılacak ekle" maxlength="80"><button aria-label="Ekle">+</button></form>
+  </section>`).join('')||'<p class="empty">Henüz başlık yok.</p>';
+}
+const redo=()=>{save();renderTodo()};
+$('todoBtn').onclick=()=>{renderTodo();$('todo').hidden=false;document.body.style.overflow='hidden'};
+$('back').onclick=()=>{$('todo').hidden=true;document.body.style.overflow=''};
+$('addcat').onsubmit=e=>{
+  e.preventDefault();const n=$('catname').value.trim();if(!n)return;
+  data.todo.push({id:uid(),n,items:[]});e.target.reset();redo();
+};
+$('clear').onclick=()=>{
+  if(!data.todo.some(c=>c.items.some(i=>i.d)))return;
+  ask('Üstü çizili olanlar silinsin mi?',null,()=>{data.todo.forEach(c=>c.items=c.items.filter(i=>!i.d));renderTodo()});
+};
+$('cats').addEventListener('submit',e=>{
+  e.preventDefault();
+  const id=e.target.closest('.cat').dataset.id,t=e.target.querySelector('input').value.trim();if(!t)return;
+  catOf(id).items.push({id:uid(),t,d:false});redo();
+  $('cats').querySelector(`.cat[data-id="${id}"] .additem input`).focus();
+});
+$('cats').addEventListener('change',e=>{
+  if(e.target.type!=='checkbox')return;
+  const li=e.target.closest('.item'),it=catOf(li.closest('.cat').dataset.id).items.find(i=>i.id===li.dataset.id);
+  it.d=e.target.checked;li.classList.toggle('done',it.d);save();
+});
+$('cats').addEventListener('click',e=>{
+  if(e.target.dataset.act!=='delcat')return;
+  const c=catOf(e.target.closest('.cat').dataset.id);
+  ask(`“${c.n}” başlığı ve içindekiler silinsin mi?`,null,()=>{data.todo=data.todo.filter(x=>x!==c);renderTodo()});
+});
+
+// Basılı tut: sürüklersen yer değiştirir, bırakırsan düzenlenir
+let timer,drag=null,sx=0,sy=0,moved=false;
+function edit(el){
+  const cat=el.closest('.cat'),c=catOf(cat.dataset.id);
+  if(el.classList.contains('cat')){
+    ask('Başlık adını değiştir',c.n,v=>{c.n=v;renderTodo()});
+  }else{
+    const it=c.items.find(i=>i.id===el.dataset.id);
+    ask('Yapılacak işi değiştir',it.t,v=>{it.t=v;renderTodo()},()=>{c.items=c.items.filter(i=>i!==it);redo()});
+  }
+}
+function readOrder(){
+  const all=data.todo.flatMap(c=>c.items);
+  data.todo=[...$('cats').querySelectorAll('.cat')].map(el=>{
+    const c=catOf(el.dataset.id);
+    return {id:c.id,n:c.n,items:[...el.querySelectorAll('.item')].map(li=>all.find(i=>i.id===li.dataset.id))};
+  });
+}
+$('cats').addEventListener('pointerdown',e=>{
+  const h=e.target.closest('.hold');if(!h)return;
+  sx=e.clientX;sy=e.clientY;moved=false;clearTimeout(timer);
+  timer=setTimeout(()=>{
+    drag=h.closest('.item')||h.closest('.cat');drag.classList.add('dragging');
+    if(navigator.vibrate)navigator.vibrate(30);
+  },450);
+});
+document.addEventListener('pointermove',e=>{
+  const far=Math.hypot(e.clientX-sx,e.clientY-sy)>10;
+  if(!drag){if(far)clearTimeout(timer);return}
+  if(!far&&!moved)return;
+  moved=true;
+  if(e.clientY<80)$('todo').scrollTop-=12;
+  if(e.clientY>innerHeight-80)$('todo').scrollTop+=12;
+  const under=document.elementFromPoint(e.clientX,e.clientY);if(!under)return;
+  const isItem=drag.classList.contains('item');
+  const over=under.closest(isItem?'.item':'.cat');
+  if(over&&over!==drag){
+    const r=over.getBoundingClientRect();
+    over.parentNode.insertBefore(drag,e.clientY<r.top+r.height/2?over:over.nextSibling);
+  }else if(isItem&&!over){
+    const cat=under.closest('.cat');
+    if(cat&&!cat.contains(drag))cat.querySelector('ul').appendChild(drag);
+  }
+});
+function drop(e){
+  clearTimeout(timer);if(!drag)return;
+  const el=drag;drag=null;el.classList.remove('dragging');
+  if(moved){readOrder();redo()}
+  else if(e.type==='pointerup')setTimeout(()=>edit(el),60);
+}
+document.addEventListener('pointerup',drop);
+document.addEventListener('pointercancel',drop);
+document.addEventListener('touchmove',e=>{if(drag)e.preventDefault()},{passive:false});
+$('todo').addEventListener('contextmenu',e=>{if(e.target.closest('.hold'))e.preventDefault()});
 </script>
 </body>
 </html>
